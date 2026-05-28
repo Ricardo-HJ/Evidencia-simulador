@@ -1,0 +1,9 @@
+# Núcleo de la simulación (lo que se usa ahora)
+simpy>=4.0
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+
+# Interfaz y gráficas (siguiente fase: app.py / visualizacion.py)
+streamlit>=1.40
+plotly>=5.18
