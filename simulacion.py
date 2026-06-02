@@ -3,9 +3,9 @@ simulacion.py
 Modelo de eventos discretos de un centro de entregas con drones (SimPy).
 
 Flujo de un pedido:
-    llegada (Poisson) -> estacion de preparacion (k=2, FIFO)
-    -> cola central FIFO -> dron (k=3, FIFO) -> entrega ida+vuelta
-    -> exito o falla (probabilidad p; falla = pedido perdido)
+llegada (Poisson) -> estacion de preparacion (k=2, FIFO)
+                  -> cola central FIFO -> dron (k=3, FIFO) -> entrega ida+vuelta
+                  -> si falla: agrega retraso adicional pero igual entrega
 
 Solo depende de numpy y simpy. Devuelve metricas como dicts simples
 para que analisis.py / visualizacion.py los procesen con pandas.
@@ -14,15 +14,17 @@ para que analisis.py / visualizacion.py los procesen con pandas.
 import numpy as np
 import simpy
 
-
 # ----------------------------------------------------------------------
 # Parametros por defecto (todos editables desde la interfaz / overrides)
 # ----------------------------------------------------------------------
 PARAMS_DEFAULT = {
     "media_entre_llegadas": 2.0,   # min entre llegadas (lambda = 1 cada 2 min)
-    "media_preparacion":    3.0,   # min, tiempo medio en estacion
-    "media_entrega":        5.0,   # min, tiempo medio de entrega (ida+vuelta)
-    "prob_falla":           0.05,  # probabilidad de que el dron falle
+    "media_preparacion":    3.0,   # min, tiempo medio en estacion (exponencial)
+    "entrega_min":          3.0,   # min, tiempo MINIMO de entrega (uniforme)
+    "entrega_max":          7.0,   # min, tiempo MAXIMO de entrega (uniforme)
+    "prob_falla":           0.05,  # probabilidad de fallo durante entrega (Bernoulli)
+    "media_retraso":        2.0,   # min, retraso adicional si hay fallo (exponencial)
+    "umbral_retraso":      15.0,   # min, un pedido se considera "retrasado" si tarda mas que esto
     "n_estaciones":         2,
     "n_drones":             3,
     "tiempo_sim":           480.0, # min (8 horas)
@@ -35,7 +37,6 @@ ESCENARIOS = {
     "B - Mas drones":     {"n_estaciones": 2, "n_drones": 5},
     "C - Mas estaciones": {"n_estaciones": 4, "n_drones": 3},
 }
-
 
 def construir_params(overrides=None):
     """Combina PARAMS_DEFAULT con un diccionario de overrides."""
@@ -56,23 +57,24 @@ class CentroEntregas:
 
         # Recursos con disciplina FIFO (por defecto en SimPy)
         self.estaciones = simpy.Resource(env, capacity=params["n_estaciones"])
-        self.drones = simpy.Resource(env, capacity=params["n_drones"])
+        self.drones     = simpy.Resource(env, capacity=params["n_drones"])
 
         # Acumuladores de tiempo ocupado -> utilizacion exacta
         self.ocupado_estaciones = 0.0
-        self.ocupado_drones = 0.0
+        self.ocupado_drones     = 0.0
 
         # Registros por pedido
-        self.esperas_dron = []        # tiempo en cola central esperando dron
-        self.tiempos_sistema = []     # (tiempo_total, fallo) por pedido terminado
-        self.completados = 0          # entregas exitosas
-        self.fallas = 0
-        self.generados = 0
+        self.esperas_dron    = []  # tiempo en cola central esperando dron
+        self.tiempos_sistema = []  # (tiempo_total, fallo) por pedido terminado
+        self.completados     = 0   # entregas (todas, fallaran o no)
+        self.fallas          = 0   # entregas que sufrieron fallo (igual se entregaron)
+        self.generados       = 0
 
         # Muestreo de la longitud de la cola central (cola del dron)
         self.muestras_cola = []
+
         # Traza de eventos para Gantt / animacion (opcional)
-        self.eventos = []             # (tipo, id, recurso, t_inicio, t_fin)
+        self.eventos = []  # (tipo, id, recurso, t_inicio, t_fin)
 
     # ---------------- generador de llegadas (Poisson) -----------------
     def proceso_llegada(self):
@@ -101,17 +103,26 @@ class CentroEntregas:
             yield req
             self.esperas_dron.append(self.env.now - t_pide_dron)
             t_ini = self.env.now
-            t_entrega = self.rng.exponential(self.params["media_entrega"])
+
+            # Tiempo de entrega: DISTRIBUCION UNIFORME (no exponencial)
+            t_entrega = self.rng.uniform(
+                self.params["entrega_min"],
+                self.params["entrega_max"]
+            )
+
+            # Bernoulli para fallo. Si falla, el dron IGUAL ENTREGA pero
+            # con retraso adicional (segun el caso).
+            fallo = self.rng.random() < self.params["prob_falla"]
+            if fallo:
+                t_entrega += self.rng.exponential(self.params["media_retraso"])
+                self.fallas += 1
+
             self.ocupado_drones += t_entrega
             yield self.env.timeout(t_entrega)
             self.eventos.append(("dron", pid, None, t_ini, self.env.now))
 
-        # 3) Resultado: la falla ocurre AL FINAL (el dron igual gasto su tiempo)
-        fallo = self.rng.random() < self.params["prob_falla"]
-        if fallo:
-            self.fallas += 1
-        else:
-            self.completados += 1
+        # 3) TODOS los pedidos se completan (con o sin fallo)
+        self.completados += 1
         self.tiempos_sistema.append((self.env.now - t_llegada, fallo))
 
     # ---------------- monitor de la cola central ----------------------
@@ -134,15 +145,22 @@ def correr_simulacion(params, semilla, devolver_objeto=False):
     env.process(centro.monitor_cola())
     env.run(until=params["tiempo_sim"])
 
-    T = params["tiempo_sim"]
+    T     = params["tiempo_sim"]
     horas = T / 60.0
 
-    util_est = centro.ocupado_estaciones / (params["n_estaciones"] * T)
-    util_dron = centro.ocupado_drones / (params["n_drones"] * T)
+    util_est  = centro.ocupado_estaciones / (params["n_estaciones"] * T)
+    util_dron = centro.ocupado_drones     / (params["n_drones"]     * T)
+    espera    = float(np.mean(centro.esperas_dron)) if centro.esperas_dron else 0.0
 
-    espera = float(np.mean(centro.esperas_dron)) if centro.esperas_dron else 0.0
-    sis_ok = [t for (t, f) in centro.tiempos_sistema if not f]
-    sistema = float(np.mean(sis_ok)) if sis_ok else 0.0
+    # Tiempo en sistema: ahora incluye TODOS los pedidos (con y sin fallo)
+    todos = [t for (t, _) in centro.tiempos_sistema]
+    sistema = float(np.mean(todos)) if todos else 0.0
+
+    # NUEVA METRICA: % de pedidos retrasados (tiempo en sistema > umbral)
+    umbral = params["umbral_retraso"]
+    retrasados = sum(1 for t in todos if t > umbral)
+    pct_retrasados = (retrasados / len(todos) * 100.0) if todos else 0.0
+
     cola = float(np.mean(centro.muestras_cola)) if centro.muestras_cola else 0.0
 
     metricas = {
@@ -150,9 +168,10 @@ def correr_simulacion(params, semilla, devolver_objeto=False):
         "tiempo_sistema":  sistema,
         "long_cola":       cola,
         "util_drones":     util_dron * 100.0,
-        "util_estaciones": util_est * 100.0,
+        "util_estaciones": util_est  * 100.0,
         "completados":     centro.completados,
         "fallas":          centro.fallas,
+        "pct_retrasados":  pct_retrasados,
         "throughput":      centro.completados / horas,
     }
     if devolver_objeto:

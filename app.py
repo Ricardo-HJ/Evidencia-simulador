@@ -26,7 +26,12 @@ st.sidebar.header("Parametros del modelo")
 media_lleg = st.sidebar.slider("Tiempo medio ENTRE LLEGADAS (min)", 0.5, 6.0, 2.0, 0.1,
                                help="lambda = 1 / este valor. Mas chico = mas carga.")
 media_prep = st.sidebar.slider("Tiempo medio de PREPARACION (min)", 1.0, 8.0, 3.0, 0.5)
-media_ent  = st.sidebar.slider("Tiempo medio de ENTREGA ida+vuelta (min)", 1.0, 12.0, 5.0, 0.5)
+entrega_rango = st.sidebar.slider(
+    "Tiempo de ENTREGA ida+vuelta (min, uniforme)",
+    1.0, 12.0, (3.0, 7.0), 0.5,
+    help="Distribución uniforme entre el mínimo y el máximo seleccionado."
+)
+entrega_min, entrega_max = entrega_rango
 prob_falla = st.sidebar.slider("Probabilidad de FALLA del dron", 0.0, 0.30, 0.05, 0.01)
 n_est = st.sidebar.slider("Numero de ESTACIONES", 1, 8, 2)
 n_dro = st.sidebar.slider("Numero de DRONES", 1, 10, 3)
@@ -39,13 +44,15 @@ ejecutar = st.sidebar.button("Ejecutar simulacion", type="primary")
 
 params_usuario = {
     "media_entre_llegadas": media_lleg, "media_preparacion": media_prep,
-    "media_entrega": media_ent, "prob_falla": prob_falla,
+    "entrega_min": entrega_min, "entrega_max": entrega_max,
+    "prob_falla": prob_falla,
     "n_estaciones": n_est, "n_drones": n_dro,
     "tiempo_sim": float(t_sim), "dt_monitor": 0.5,
 }
 
 # Carga teorica (referencia rapida)
 rho_e = (1 / media_lleg * media_prep) / n_est
+media_ent = (entrega_min + entrega_max) / 2
 rho_d = (1 / media_lleg * media_ent) / n_dro
 c1, c2 = st.sidebar.columns(2)
 c1.metric("rho estaciones", f"{rho_e:.2f}")
@@ -84,8 +91,8 @@ if modo == "Comparar los 3 escenarios":
     detalle = cache_detalle({**construir_params(params_usuario),
                              **ESCENARIOS["A - Base"]})
 else:
-    resultados = {f"{n_est} est / {n_dro} dro": cache_escenario(params_usuario, n_rep)}
-    detalle = cache_detalle(params_usuario)
+    resultados = {f"{n_est} est / {n_dro} dro": cache_escenario(construir_params(params_usuario), n_rep)}
+    detalle = cache_detalle(construir_params(params_usuario))
 
 tab_res, tab_graf, tab_anim, tab_est = st.tabs(
     ["Resultados", "Graficas", "Animacion", "Analisis estadistico"])
