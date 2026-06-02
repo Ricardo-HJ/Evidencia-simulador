@@ -133,16 +133,6 @@ def fig_heatmap_hora(centro):
     return fig
 
 
-def fig_sensibilidad(df):
-    """Linea throughput vs tasa de llegada (df de analisis.sensibilidad)."""
-    fig = go.Figure(go.Scatter(x=df["lambda_por_min"], y=df["throughput"],
-                               mode="lines+markers", line_color=COLOR_DRON))
-    fig.update_layout(title="Sensibilidad: throughput vs tasa de llegada",
-                      xaxis_title="Llegadas por minuto (lambda)",
-                      yaxis_title="Throughput (ped/h)")
-    return fig
-
-
 def fig_animacion(centro, ventana=(0, 120), paso=2.0):
     """Animacion del flujo de pedidos: estaciones -> cola central -> drones.
     Cada cuadro muestra el estado del sistema en un instante de tiempo simulado.

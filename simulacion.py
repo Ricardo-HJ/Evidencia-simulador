@@ -181,7 +181,7 @@ def correr_simulacion(params, semilla, devolver_objeto=False):
 
 def correr_escenario(params, n_replicas=30, semilla_base=0):
     """Ejecuta n_replicas. Misma secuencia de semillas en todos los escenarios
-    -> numeros aleatorios comunes (CRN) para poder comparar con t-tests pareados."""
+    -> numeros aleatorios comunes (CRN) para comparar escenarios de forma justa."""
     return [correr_simulacion(params, semilla_base + i) for i in range(n_replicas)]
 
 

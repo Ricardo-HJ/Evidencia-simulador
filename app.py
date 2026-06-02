@@ -6,14 +6,12 @@ Ejecutar:  streamlit run app.py
 """
 
 import types
-import numpy as np
 import pandas as pd
 import streamlit as st
 
 from simulacion import (construir_params, ESCENARIOS,
                         correr_escenario, correr_simulacion)
-from analisis import (resumen_escenario, tabla_comparativa, anova_throughput,
-                      t_tests_pareados, cuello_de_botella, sensibilidad, METRICAS)
+from analisis import resumen_escenario, tabla_comparativa, METRICAS
 import visualizacion as viz
 
 st.set_page_config(page_title="Centro de entregas con drones", layout="wide")
@@ -94,8 +92,8 @@ else:
     resultados = {f"{n_est} est / {n_dro} dro": cache_escenario(construir_params(params_usuario), n_rep)}
     detalle = cache_detalle(construir_params(params_usuario))
 
-tab_res, tab_graf, tab_anim, tab_est = st.tabs(
-    ["Resultados", "Graficas", "Animacion", "Analisis estadistico"])
+tab_res, tab_graf, tab_anim = st.tabs(
+    ["Resultados", "Graficas", "Animacion"])
 
 # ---- Tab Resultados ----
 with tab_res:
@@ -132,37 +130,3 @@ with tab_anim:
     paso = st.select_slider("Paso entre cuadros (min)", options=[1, 2, 5, 10], value=2)
     st.plotly_chart(viz.fig_animacion(detalle, ventana=va, paso=float(paso)),
                     width='stretch')
-
-# ---- Tab Analisis ----
-with tab_est:
-    if len(resultados) > 1:
-        F, p = anova_throughput(resultados)
-        st.subheader("ANOVA de una via (throughput)")
-        st.write(f"F = {F:.3f}, p = {p:.4g} — "
-                 + ("diferencias significativas (p<0.05)" if p < 0.05
-                    else "sin diferencias significativas"))
-
-        st.subheader("t-tests pareados (throughput)")
-        filas = [{"Comparacion": f"{a} vs {b}", "t": f"{t:.3f}",
-                  "p": f"{pv:.4g}", "Signif.": "Si" if pv < 0.05 else "No"}
-                 for a, b, t, pv in t_tests_pareados(resultados)]
-        st.dataframe(pd.DataFrame(filas), width='stretch', hide_index=True)
-
-        base = next((k for k in resultados if k.startswith("A")), list(resultados)[0])
-        cuello, ud, ue = cuello_de_botella(resultados[base])
-        st.subheader("Cuello de botella")
-        st.write(f"Utiliz. drones = **{ud:.1f}%**, estaciones = **{ue:.1f}%** "
-                 f"-> el cuello es: **{cuello}**.")
-    else:
-        st.info("El ANOVA y los t-tests requieren el modo 'Comparar los 3 escenarios'.")
-
-    st.divider()
-    st.subheader("Analisis de sensibilidad (barrido de la tasa de llegada)")
-    if st.button("Correr barrido de sensibilidad"):
-        ov = ESCENARIOS["A - Base"] if len(resultados) > 1 else {
-            "n_estaciones": n_est, "n_drones": n_dro}
-        with st.spinner("Barriendo..."):
-            df = sensibilidad(correr_escenario, construir_params, ov,
-                              valores_llegada=[3.0, 2.5, 2.0, 1.5, 1.2, 1.0],
-                              n_replicas=max(5, n_rep // 3))
-        st.plotly_chart(viz.fig_sensibilidad(df), width='stretch')
