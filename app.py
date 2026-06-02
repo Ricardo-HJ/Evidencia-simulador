@@ -100,6 +100,9 @@ with tab_res:
     if len(resultados) > 1:
         st.subheader("Tabla comparativa (media +/- IC 95%)")
         st.dataframe(tabla_comparativa(resultados), width='stretch')
+        base = next((k for k in resultados if k.startswith("A")), list(resultados)[0])
+        res_cuello = resumen_escenario(resultados[base])
+        etiqueta = " (escenario base)"
     else:
         nombre = list(resultados)[0]
         st.subheader(f"Metricas — {nombre}")
@@ -107,6 +110,15 @@ with tab_res:
         df = pd.DataFrame([{"Metrica": METRICAS[m], "Media": f"{med:.2f}",
                             "IC 95% (+/-)": f"{h:.2f}"} for m, (med, h) in res.items()])
         st.dataframe(df, width='stretch', hide_index=True)
+        res_cuello = res
+        etiqueta = ""
+
+    # Cuello de botella = recurso con mayor utilizacion
+    ud = res_cuello["util_drones"][0]
+    ue = res_cuello["util_estaciones"][0]
+    cuello = "Drones" if ud >= ue else "Estaciones"
+    st.info(f"**Cuello de botella{etiqueta}: {cuello}**  —  "
+            f"utilizacion drones {ud:.0f}% vs estaciones {ue:.0f}%.")
 
 # ---- Tab Graficas ----
 with tab_graf:
